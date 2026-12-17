@@ -205,6 +205,9 @@ class PanelSpec(BaseModel):
         "scatter",
         "density2d",
         "fel2d",
+        "fel3d",
+        "pca3d",
+        "dccm",
         "violin",
         "box",
         "delta",
@@ -256,11 +259,18 @@ class PanelSpec(BaseModel):
     equilibration_fraction: float = Field(default=0.0, ge=0.0, le=0.9)
     show_mean_line: bool = False
 
-    # 2D FEL from two .xvg files
+    # 2D/3D FEL, 3D PCA, and DCCM settings
     fel_temp_k: float = Field(default=300.0, ge=10.0, le=2000.0)
     fel_bins: int = Field(default=45, ge=10, le=200)
     fel_unit: Literal["kJ/mol", "kcal/mol"] = "kJ/mol"
     fel_mark_minima: bool = True
+    view_elev: float = Field(default=32.0, ge=-90.0, le=90.0)
+    view_azim: float = Field(default=-55.0, ge=-180.0, le=180.0)
+    show_floor_contours: bool = True
+    pca_color_by_time: bool = True
+    pca_show_trajectory: bool = True
+    dccm_threshold: float = Field(default=0.0, ge=0.0, le=0.95)
+    dccm_normalize: bool = True
 
     # System comparison stats (violin / box) & convergence
     show_pvalues: bool = True

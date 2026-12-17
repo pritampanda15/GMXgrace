@@ -339,6 +339,9 @@
                   <option value="scatter">Scatter</option>
                   <option value="density2d">2D Density / Rama</option>
                   <option value="fel2d">2D FEL (2 XVGs)</option>
+                  <option value="fel3d">3D FEL (Surface + Contours)</option>
+                  <option value="pca3d">3D PCA (PC1–PC3)</option>
+                  <option value="dccm">DCCM (Cross-Correlation)</option>
                   <option value="violin">Violin + p-val</option>
                   <option value="box">Boxplot + p-val</option>
                   <option value="delta">Δ-Difference (ΔRMSF)</option>
@@ -562,6 +565,27 @@
                   <span>Mark Minima</span>
                 </label>
               </div>
+            </div>
+
+            <div class="divider"></div>
+            <div class="group-title">3D Camera (3D FEL / 3D PCA) &amp; DCCM</div>
+            <div class="control-group">
+              <label for="p-elev">3D Elevation <span class="val-pill" id="val-elev">32°</span></label>
+              <input type="range" id="p-elev" min="-30" max="85" step="1" value="32" />
+            </div>
+            <div class="control-group">
+              <label for="p-azim">3D Azimuth <span class="val-pill" id="val-azim">-55°</span></label>
+              <input type="range" id="p-azim" min="-180" max="180" step="2" value="-55" />
+            </div>
+            <div class="toggle-grid">
+              <label class="toggle-row"><input type="checkbox" id="p-floor-contours" checked /><span>Floor Projection</span></label>
+              <label class="toggle-row"><input type="checkbox" id="p-pca-time" checked /><span>PCA Color by Time</span></label>
+              <label class="toggle-row"><input type="checkbox" id="p-pca-traj" checked /><span>PCA Trace Line</span></label>
+              <label class="toggle-row"><input type="checkbox" id="p-dccm-norm" checked /><span>Norm. Covar→DCCM</span></label>
+            </div>
+            <div class="control-group">
+              <label for="p-dccm-thresh"><span>DCCM Noise Cutoff |c<sub>ij</sub>| &lt;</span><span class="val-pill" id="val-dccm-thresh">0.00</span></label>
+              <input type="range" id="p-dccm-thresh" min="0" max="0.80" step="0.05" value="0" />
             </div>
 
             <div class="divider"></div>

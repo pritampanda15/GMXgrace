@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from gmxgrace.models import ParsedDataset, SeriesData
+from gmxgrace.models import MatrixData, ParsedDataset, SeriesData
 from gmxgrace.parsers.xvg import detect_gromacs_type, detect_unit
 
 
@@ -73,6 +73,38 @@ def parse_tabular_text(text: str, filename: str = "data.dat") -> ParsedDataset:
     col_counts = [len(r) for r in rows]
     ncols = max(set(col_counts), key=col_counts.count)
     arr = np.asarray([r for r in rows if len(r) == ncols], dtype=float)
+    stem = Path(filename).stem
+
+    # Detect square DCCM / covariance matrices exported as plain .dat/.csv (e.g. Bio3D, CPPTRAJ, MDAnalysis)
+    low_name = filename.lower()
+    is_square_matrix = (
+        not has_header
+        and arr.shape[0] >= 10
+        and arr.shape[0] == arr.shape[1]
+        and (
+            any(k in low_name for k in ("dccm", "corr", "covar", "contact", "matrix"))
+            or np.allclose(arr, arr.T, rtol=1e-2, atol=1e-2, equal_nan=True)
+        )
+    )
+    if is_square_matrix:
+        nres = arr.shape[0]
+        res_axis = np.arange(1, nres + 1, dtype=float)
+        return ParsedDataset(
+            filename=filename,
+            file_format="tabular",
+            kind="matrix",
+            title=f"DCCM ({stem})",
+            x_label="Residue",
+            y_label="Residue",
+            detected_type="dccm",
+            matrix=MatrixData(
+                values=arr,
+                x_axis=res_axis,
+                y_axis=res_axis,
+                is_discrete=False,
+                legend_label="Correlation ($c_{ij}$)",
+            ),
+        )
 
     while len(headers) < ncols:
         headers.append(f"Col {len(headers)}")
@@ -80,7 +112,6 @@ def parse_tabular_text(text: str, filename: str = "data.dat") -> ParsedDataset:
     x = arr[:, 0]
     x_label = headers[0] if has_header else "X"
     y_label = headers[1] if (has_header and ncols == 2) else "Value"
-    stem = Path(filename).stem
 
     series: list[SeriesData] = []
     for col in range(1, ncols):

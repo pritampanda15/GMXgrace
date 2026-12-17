@@ -383,6 +383,82 @@ class StudioSession:
                     )
                 ],
             )
+        elif bundle_id == "fel-3d":
+            fel_id, s_fel = _add("gibbs_fel.xpm")
+            loaded_summaries = [s_fel]
+            spec = FigureSpec(
+                journal="nature",
+                column_width="one_half",
+                aspect_ratio=0.84,
+                nrows=1,
+                ncols=1,
+                panels=[
+                    PanelSpec(
+                        id="panel-1",
+                        title="3D Gibbs Free Energy Landscape",
+                        dataset_ids=[fel_id],
+                        plot_type="fel3d",
+                        cmap="RdYlBu_r",
+                        show_contours=True,
+                        show_floor_contours=True,
+                        contour_levels=10,
+                        view_elev=32.0,
+                        view_azim=-52.0,
+                        colorbar_label="ΔG (kJ mol⁻¹)",
+                    )
+                ],
+            )
+        elif bundle_id == "pca-3d":
+            pca_id, s_pca = _add("pca_3d.xvg", nxy=True)
+            loaded_summaries = [s_pca]
+            spec = FigureSpec(
+                journal="nature",
+                column_width="one_half",
+                aspect_ratio=0.84,
+                nrows=1,
+                ncols=1,
+                panels=[
+                    PanelSpec(
+                        id="panel-1",
+                        title="3D PCA Essential Dynamics (PC1–PC3)",
+                        dataset_ids=[pca_id],
+                        plot_type="pca3d",
+                        cmap="viridis",
+                        pca_color_by_time=True,
+                        pca_show_trajectory=True,
+                        show_floor_contours=True,
+                        view_elev=26.0,
+                        view_azim=-48.0,
+                    )
+                ],
+            )
+        elif bundle_id == "dccm":
+            dccm_id, s_dccm = _add("dccm.xpm")
+            loaded_summaries = [s_dccm]
+            spec = FigureSpec(
+                journal="acs",
+                column_width="one_half",
+                aspect_ratio=0.88,
+                nrows=1,
+                ncols=1,
+                panels=[
+                    PanelSpec(
+                        id="panel-1",
+                        title="Dynamic Cross-Correlation Matrix (DCCM)",
+                        dataset_ids=[dccm_id],
+                        plot_type="dccm",
+                        cmap="RdBu_r",
+                        show_contours=True,
+                        dccm_threshold=0.0,
+                        dccm_normalize=True,
+                        domain_tracks=[
+                            DomainTrackSpec(start=1, end=33, label="NTD", color="#3B82F6"),
+                            DomainTrackSpec(start=34, end=45, label="Loop", color="#E64B35"),
+                            DomainTrackSpec(start=46, end=80, label="Catalytic", color="#00A087"),
+                        ],
+                    )
+                ],
+            )
         else:
             raise KeyError(f"Unknown sample bundle: {bundle_id}")
 
@@ -424,7 +500,7 @@ class StudioSession:
         all_ds = self.store.all_map()
 
         for panel in fig_spec.panels:
-            if panel.plot_type != "fel2d":
+            if panel.plot_type not in {"fel2d", "fel3d"}:
                 continue
             style_lookup = {(st.dataset_id, st.series_index): st for st in panel.series_styles}
             active: list[tuple[SeriesData, ParsedDataset]] = []

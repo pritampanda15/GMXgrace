@@ -17,7 +17,7 @@ from gmxgrace.plotting import quick_plot as plot
 from gmxgrace.plotting import render_figure_bytes, render_to_figure, save_figure
 from gmxgrace.styles import JOURNAL_PRESETS, PALETTES
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "AnnotationSpec",

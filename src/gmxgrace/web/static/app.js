@@ -75,6 +75,13 @@
       fel_bins: 45,
       fel_unit: "kJ/mol",
       fel_mark_minima: true,
+      view_elev: 32.0,
+      view_azim: -55.0,
+      show_floor_contours: true,
+      pca_color_by_time: true,
+      pca_show_trajectory: true,
+      dccm_threshold: 0.0,
+      dccm_normalize: true,
       show_pvalues: true,
       stat_test: "mannwhitney",
       convergence_blocks: 5,
@@ -692,6 +699,25 @@
     if ($("p-fel-bins")) $("p-fel-bins").value = String(p.fel_bins ?? 45);
     if ($("p-fel-unit")) $("p-fel-unit").value = p.fel_unit || "kJ/mol";
     if ($("p-fel-minima")) $("p-fel-minima").checked = p.fel_mark_minima !== false;
+    if ($("p-elev")) {
+      const ev = p.view_elev ?? 32;
+      $("p-elev").value = String(ev);
+      $("val-elev").textContent = `${Math.round(ev)}°`;
+    }
+    if ($("p-azim")) {
+      const az = p.view_azim ?? -55;
+      $("p-azim").value = String(az);
+      $("val-azim").textContent = `${Math.round(az)}°`;
+    }
+    if ($("p-floor-contours")) $("p-floor-contours").checked = p.show_floor_contours !== false;
+    if ($("p-pca-time")) $("p-pca-time").checked = p.pca_color_by_time !== false;
+    if ($("p-pca-traj")) $("p-pca-traj").checked = p.pca_show_trajectory !== false;
+    if ($("p-dccm-norm")) $("p-dccm-norm").checked = p.dccm_normalize !== false;
+    if ($("p-dccm-thresh")) {
+      const th = p.dccm_threshold ?? 0;
+      $("p-dccm-thresh").value = String(th);
+      $("val-dccm-thresh").textContent = Number(th).toFixed(2);
+    }
     if ($("p-stat-test")) $("p-stat-test").value = p.stat_test || "mannwhitney";
     if ($("p-conv-blocks")) $("p-conv-blocks").value = String(p.convergence_blocks ?? 5);
     if ($("p-show-pvalues")) $("p-show-pvalues").checked = p.show_pvalues !== false;
@@ -879,7 +905,7 @@
     updateDimensionsReadout();
 
     try {
-      const hasFel2d = state.spec.panels.some((p) => p.plot_type === "fel2d");
+      const hasFel2d = state.spec.panels.some((p) => p.plot_type === "fel2d" || p.plot_type === "fel3d");
       const [svgRes, codeRes, statsRes, felRes] = await Promise.allSettled([
         backend.renderSvg(state.spec),
         backend.codegen(state.spec, "publication_figure.pdf"),
@@ -1605,6 +1631,34 @@
     if ($("p-fel-bins")) bindPanel("p-fel-bins", "fel_bins", (v) => Math.max(10, Number(v) || 45));
     if ($("p-fel-unit")) bindPanel("p-fel-unit", "fel_unit", (v) => v, "change");
     if ($("p-fel-minima")) bindPanel("p-fel-minima", "fel_mark_minima", Boolean, "change");
+    if ($("p-elev")) {
+      $("p-elev").addEventListener("input", (e) => {
+        const v = Number(e.target.value);
+        getActivePanel().view_elev = v;
+        $("val-elev").textContent = `${Math.round(v)}°`;
+        scheduleRender();
+      });
+    }
+    if ($("p-azim")) {
+      $("p-azim").addEventListener("input", (e) => {
+        const v = Number(e.target.value);
+        getActivePanel().view_azim = v;
+        $("val-azim").textContent = `${Math.round(v)}°`;
+        scheduleRender();
+      });
+    }
+    if ($("p-floor-contours")) bindPanel("p-floor-contours", "show_floor_contours", Boolean, "change");
+    if ($("p-pca-time")) bindPanel("p-pca-time", "pca_color_by_time", Boolean, "change");
+    if ($("p-pca-traj")) bindPanel("p-pca-traj", "pca_show_trajectory", Boolean, "change");
+    if ($("p-dccm-norm")) bindPanel("p-dccm-norm", "dccm_normalize", Boolean, "change");
+    if ($("p-dccm-thresh")) {
+      $("p-dccm-thresh").addEventListener("input", (e) => {
+        const v = Number(e.target.value);
+        getActivePanel().dccm_threshold = v;
+        $("val-dccm-thresh").textContent = v.toFixed(2);
+        scheduleRender();
+      });
+    }
     if ($("p-stat-test")) bindPanel("p-stat-test", "stat_test", (v) => v, "change");
     if ($("p-conv-blocks")) bindPanel("p-conv-blocks", "convergence_blocks", (v) => Math.max(2, Number(v) || 5));
     if ($("p-show-pvalues")) bindPanel("p-show-pvalues", "show_pvalues", Boolean, "change");

@@ -186,16 +186,20 @@ PALETTES: dict[str, list[str]] = {
 
 SEQUENTIAL_CMAPS = [
     "RdYlBu_r",
+    "RdBu_r",
+    "coolwarm",
+    "bwr",
+    "seismic",
     "viridis",
     "plasma",
     "inferno",
     "magma",
     "cividis",
-    "coolwarm",
     "Spectral_r",
     "turbo",
     "Blues",
     "YlGnBu",
+    "PiYG",
     "cubehelix_r",
 ]
 

@@ -169,6 +169,9 @@ def _cmd_plot(args: argparse.Namespace) -> int:
                 show_contours=not args.no_contours,
                 contour_levels=args.contours,
                 colorbar_label=args.cbar_label,
+                view_elev=getattr(args, "elev", 32.0),
+                view_azim=getattr(args, "azim", -55.0),
+                dccm_threshold=getattr(args, "dccm_threshold", 0.0),
             )
         )
 
@@ -264,7 +267,7 @@ def _cmd_fel(args: argparse.Namespace) -> int:
         id="panel-1",
         title=args.title or f"Free Energy Landscape ({Path(args.cv1).stem} vs {Path(args.cv2).stem})",
         dataset_ids=["cv1", "cv2"],
-        plot_type="fel2d",
+        plot_type="fel3d" if args.is_3d else "fel2d",
         x_label=args.xlabel,
         y_label=args.ylabel,
         x_unit=args.x_unit,
@@ -274,6 +277,8 @@ def _cmd_fel(args: argparse.Namespace) -> int:
         fel_bins=args.bins,
         fel_unit=args.fel_unit,
         fel_mark_minima=not args.no_minima,
+        view_elev=args.elev,
+        view_azim=args.azim,
         cmap=args.cmap,
         show_contours=not args.no_contours,
         contour_levels=args.contours,
@@ -550,6 +555,9 @@ def build_parser() -> argparse.ArgumentParser:
             "scatter",
             "density2d",
             "fel2d",
+            "fel3d",
+            "pca3d",
+            "dccm",
             "violin",
             "box",
             "delta",
@@ -561,6 +569,9 @@ def build_parser() -> argparse.ArgumentParser:
         ],
     )
     p_plot.add_argument("--inset", default=None, help="Zoom inset X range MIN:MAX (e.g. 0:20)")
+    p_plot.add_argument("--elev", type=float, default=32.0, help="3D camera elevation angle (deg)")
+    p_plot.add_argument("--azim", type=float, default=-55.0, help="3D camera azimuth angle (deg)")
+    p_plot.add_argument("--dccm-threshold", type=float, default=0.0, help="Mask |c_ij| < threshold to 0 in DCCM")
     p_plot.add_argument("--smooth", default="none", choices=["none", "moving_avg", "savgol", "gaussian"])
     p_plot.add_argument("--window", type=int, default=25, help="Smoothing window size (default: 25)")
     p_plot.add_argument("--hide-raw", action="store_true", help="Hide raw trace beneath smoothed curve")
@@ -668,6 +679,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_fel.add_argument("--contours", type=int, default=10)
     p_fel.add_argument("--no-contours", action="store_true")
     p_fel.add_argument("--no-minima", action="store_true", help="Do not mark M1/M2/M3 basins on plot")
+    p_fel.add_argument("--3d", dest="is_3d", action="store_true", help="Render 3D Free Energy Landscape surface + floor contours")
+    p_fel.add_argument("--elev", type=float, default=32.0, help="3D camera elevation angle (deg)")
+    p_fel.add_argument("--azim", type=float, default=-55.0, help="3D camera azimuth angle (deg)")
     p_fel.add_argument("--cbar-label", default=None)
     _add_common_style_args(p_fel)
     p_fel.set_defaults(func=_cmd_fel)

@@ -375,3 +375,75 @@ def test_v02_biophysics_modes_and_cli_fel_batch(tmp_path: Path) -> None:
     assert (batch_out / "rmsd_rep1.svg").exists()
 
 
+def test_v03_3d_fel_3d_pca_and_dccm(tmp_path: Path) -> None:
+    """Test 3D FEL (from .xpm and 2 .xvgs), 3D PCA, DCCM (.xpm and square .dat), and mixed 2D+3D multi-panel."""
+    from gmxgrace.analysis import normalize_dccm_matrix
+
+    client = TestClient(app)
+
+    # 1. 3D FEL demo (.xpm -> 3D surface + floor contours)
+    fel3d_b = client.post("/api/samples/fel-3d")
+    assert fel3d_b.status_code == 200
+    fel3d_svg = client.post("/api/render", json={"spec": fel3d_b.json()["spec"], "fmt": "svg"})
+    assert fel3d_svg.status_code == 200 and "<svg" in fel3d_svg.text
+
+    # 2. 3D PCA demo (PC1, PC2, PC3 colored by time + Start/End markers)
+    pca3d_b = client.post("/api/samples/pca-3d")
+    assert pca3d_b.status_code == 200
+    pca3d_svg = client.post("/api/render", json={"spec": pca3d_b.json()["spec"], "fmt": "svg"})
+    assert pca3d_svg.status_code == 200 and "<svg" in pca3d_svg.text
+
+    # 3. DCCM demo (.xpm diverging [-1, 1] + domain tracks + threshold filtering)
+    dccm_b = client.post("/api/samples/dccm")
+    assert dccm_b.status_code == 200
+    dccm_spec = dccm_b.json()["spec"]
+    dccm_spec["panels"][0]["dccm_threshold"] = 0.25
+    dccm_svg = client.post("/api/render", json={"spec": dccm_spec, "fmt": "svg"})
+    assert dccm_svg.status_code == 200 and "<svg" in dccm_svg.text
+
+    # 4. Covariance -> DCCM normalization & square .dat tabular matrix auto-detection
+    cov = np.array([[4.0, 2.0, -2.0], [2.0, 4.0, 0.0], [-2.0, 0.0, 4.0]])
+    normed = normalize_dccm_matrix(cov, normalize=True, threshold=0.2)
+    assert np.allclose(np.diag(normed), 1.0)
+    assert normed[0, 1] == pytest.approx(0.5)
+    assert normed[0, 2] == pytest.approx(-0.5)
+
+    sq = np.eye(12)
+    sq[2, 8] = sq[8, 2] = -0.7
+    sq_txt = "\n".join(" ".join(f"{v:.3f}" for v in row) for row in sq)
+    sq_ds = parse_tabular_text(sq_txt, filename="dccm_bio3d.dat")
+    assert sq_ds.kind == "matrix" and sq_ds.detected_type == "dccm"
+
+    # 5. Mixed 2D + 3D multi-panel figure (2D DCCM + 3D FEL + 3D PCA)
+    samples = get_sample_files()
+    mixed_ds = {
+        "dccm": parse_bytes(samples["dccm.xpm"].encode(), "dccm.xpm"),
+        "fel": parse_bytes(samples["gibbs_fel.xpm"].encode(), "gibbs_fel.xpm"),
+        "pca": parse_bytes(samples["pca_3d.xvg"].encode(), "pca_3d.xvg", nxy_hint=True),
+    }
+    mixed_spec = FigureSpec(
+        journal="nature",
+        column_width="double",
+        nrows=1,
+        ncols=3,
+        panels=[
+            PanelSpec(id="p1", dataset_ids=["dccm"], plot_type="dccm"),
+            PanelSpec(id="p2", dataset_ids=["fel"], plot_type="fel3d"),
+            PanelSpec(id="p3", dataset_ids=["pca"], plot_type="pca3d"),
+        ],
+    )
+    mixed_pdf = render_figure_bytes(mixed_spec, mixed_ds, fmt="pdf")
+    assert mixed_pdf.startswith(b"%PDF") and len(mixed_pdf) > 5000
+
+    # 6. CLI `gmxgrace fel --3d` and `gmxgrace plot --plot-type pca3d / dccm`
+    demo_dir = tmp_path / "demo_v03"
+    assert cli_main(["demo", "--out-dir", str(demo_dir)]) == 0
+    assert cli_main(["fel", str(demo_dir / "rmsd_rep1.xvg"), str(demo_dir / "gyrate.xvg"), "--3d", "-o", str(tmp_path / "fel3d.pdf")]) == 0
+    assert (tmp_path / "fel3d.pdf").exists()
+    assert cli_main(["plot", "-nxy", str(demo_dir / "pca_3d.xvg"), "--plot-type", "pca3d", "-o", str(tmp_path / "pca3d.svg")]) == 0
+    assert (tmp_path / "pca3d.svg").exists()
+    assert cli_main(["plot", str(demo_dir / "dccm.xpm"), "--plot-type", "dccm", "--dccm-threshold", "0.2", "-o", str(tmp_path / "dccm.png")]) == 0
+    assert (tmp_path / "dccm.png").exists()
+
+
+

@@ -16,10 +16,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.colors import BoundaryNorm, ListedColormap
+from matplotlib.colors import BoundaryNorm, ListedColormap, TwoSlopeNorm
 from matplotlib.figure import Figure
 from matplotlib.ticker import AutoMinorLocator
 from mpl_toolkits.axes_grid1 import make_axes_locatable
+from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
 from PIL import Image
 from scipy.stats import gaussian_kde
 
@@ -30,6 +31,7 @@ from gmxgrace.analysis import (
     compute_pairwise_tests,
     minmax_downsample,
     minmax_downsample_band,
+    normalize_dccm_matrix,
     smooth_series,
     unit_scale,
     update_label_unit,
@@ -721,6 +723,401 @@ def _add_zoom_inset(
         pass
 
 
+def _style_3d_axes(ax: Any, elev: float, azim: float) -> None:
+    """Apply clean publication-grade styling to a Matplotlib 3D axis."""
+    ax.view_init(elev=elev, azim=azim)
+    for pane in (ax.xaxis.pane, ax.yaxis.pane, ax.zaxis.pane):
+        pane.fill = False
+        pane.set_edgecolor("#CBD5E1")
+        pane.set_linewidth(0.6)
+    ax.grid(True, linestyle=":", linewidth=0.45, alpha=0.55)
+    ax.tick_params(axis="both", which="major", pad=1.5)
+    ax.tick_params(axis="z", which="major", pad=2.5)
+
+
+def _render_fel3d(
+    ax: Any,
+    panel: PanelSpec,
+    xy_items: list[tuple[SeriesData, SeriesStyleSpec | None, ParsedDataset]],
+    matrix_ds: ParsedDataset | None,
+    panel_idx: int = 0,
+) -> None:
+    """Render a publication 3D Gibbs Free Energy Landscape surface + bottom floor contour projection."""
+    minima = []
+    if matrix_ds is not None and matrix_ds.matrix is not None:
+        m = matrix_ds.matrix
+        xs = unit_scale(matrix_ds.x_unit, panel.x_unit)
+        ys = unit_scale(matrix_ds.y_unit, panel.y_unit)
+        x_centers = m.x_axis * xs
+        y_centers = m.y_axis * ys
+        zz = np.asarray(m.values, dtype=float)
+        x_lbl = panel.x_label if panel.x_label is not None else update_label_unit(matrix_ds.x_label, matrix_ds.x_unit, panel.x_unit)
+        y_lbl = panel.y_label if panel.y_label is not None else update_label_unit(matrix_ds.y_label, matrix_ds.y_unit, panel.y_unit)
+        z_lbl = panel.colorbar_label or m.legend_label or "ΔG (kJ mol⁻¹)"
+        default_title = matrix_ds.title or "3D Free Energy Landscape"
+    elif len(xy_items) >= 2:
+        s0, st0, ds0 = xy_items[0]
+        s1, st1, ds1 = xy_items[1]
+        xs = unit_scale(ds0.x_unit, panel.x_unit)
+        ys0 = unit_scale(ds0.y_unit, panel.y_unit)
+        ys1 = unit_scale(ds1.y_unit, panel.y_unit)
+        tu = panel.x_unit if panel.x_unit != "original" else ds0.x_unit
+        fel = compute_fel_from_series(
+            SeriesData(name=s0.name, x=s0.x * xs, y=s0.y * ys0),
+            SeriesData(name=s1.name, x=s1.x * xs, y=s1.y * ys1),
+            temp_k=panel.fel_temp_k,
+            bins=panel.fel_bins,
+            unit=panel.fel_unit,
+            eq_fraction=panel.equilibration_fraction,
+            time_unit=tu,
+        )
+        x_centers = fel.x_centers
+        y_centers = fel.y_centers
+        zz = fel.dg_grid
+        minima = fel.minima
+        unit_disp = "kcal mol⁻¹" if panel.fel_unit == "kcal/mol" else "kJ mol⁻¹"
+        x_lbl = panel.x_label if panel.x_label is not None else (update_label_unit(ds0.y_label, ds0.y_unit, panel.y_unit) or s0.name)
+        y_lbl = panel.y_label if panel.y_label is not None else (update_label_unit(ds1.y_label, ds1.y_unit, panel.y_unit) or s1.name)
+        z_lbl = panel.colorbar_label or f"ΔG ({unit_disp})"
+        default_title = "3D Free Energy Landscape"
+    else:
+        ax.text2D(
+            0.5,
+            0.5,
+            "3D FEL requires either an .xpm FEL matrix\nor 2 collective-variable .xvg series",
+            ha="center",
+            va="center",
+            color="#64748B",
+            fontsize=8.0,
+            transform=ax.transAxes,
+        )
+        return
+
+    xx, yy = np.meshgrid(x_centers, y_centers)
+    vmin = panel.v_min if panel.v_min is not None else float(np.nanmin(zz))
+    vmax = panel.v_max if panel.v_max is not None else float(np.nanmax(zz))
+    z_span = max(vmax - vmin, 1e-3)
+    z_floor = vmin - 0.22 * z_span
+
+    surf = ax.plot_surface(
+        xx,
+        yy,
+        zz,
+        cmap=panel.cmap,
+        vmin=vmin,
+        vmax=vmax,
+        rstride=1,
+        cstride=1,
+        linewidth=0.14,
+        edgecolor=(0.1, 0.1, 0.15, 0.09),
+        antialiased=True,
+        alpha=0.92,
+        shade=True,
+    )
+
+    if panel.show_floor_contours:
+        ax.contourf(
+            xx,
+            yy,
+            zz,
+            zdir="z",
+            offset=z_floor,
+            levels=panel.contour_levels,
+            cmap=panel.cmap,
+            vmin=vmin,
+            vmax=vmax,
+            alpha=0.78,
+        )
+        if panel.show_contours:
+            ax.contour(
+                xx,
+                yy,
+                zz,
+                zdir="z",
+                offset=z_floor,
+                levels=panel.contour_levels,
+                colors="#111827",
+                linewidths=0.38,
+                alpha=0.45,
+            )
+
+    if panel.fel_mark_minima and minima:
+        for m in minima:
+            ax.scatter(
+                [m.x],
+                [m.y],
+                [m.dg + 0.02 * z_span],
+                marker="*" if m.rank == 1 else "o",
+                s=60 if m.rank == 1 else 30,
+                color="#FFFFFF",
+                edgecolors="#0F172A",
+                linewidths=0.85,
+                depthshade=False,
+                zorder=10,
+            )
+            ax.text(
+                m.x,
+                m.y,
+                m.dg + 0.08 * z_span,
+                f"M{m.rank}",
+                fontsize=max(6.2, plt.rcParams["legend.fontsize"]),
+                fontweight="bold",
+                color="#0F172A",
+                ha="center",
+            )
+
+    ax.set_zlim(z_floor if panel.show_floor_contours else vmin, vmax * 1.03)
+    if panel.x_min is not None or panel.x_max is not None:
+        ax.set_xlim(panel.x_min, panel.x_max)
+    if panel.y_min is not None or panel.y_max is not None:
+        ax.set_ylim(panel.y_min, panel.y_max)
+
+    ax.set_xlabel(x_lbl, labelpad=4)
+    ax.set_ylabel(y_lbl, labelpad=4)
+    ax.set_zlabel(z_lbl, labelpad=4)
+    ax.xaxis.label.set_gid(f"gmx_edit__xlabel__{panel_idx}")
+    ax.yaxis.label.set_gid(f"gmx_edit__ylabel__{panel_idx}")
+    ax.zaxis.label.set_gid(f"gmx_edit__cbar__{panel_idx}")
+
+    title_txt = panel.title or default_title
+    ax.set_title(title_txt, pad=6)
+    ax.title.set_gid(f"gmx_edit__title__{panel_idx}")
+
+    _style_3d_axes(ax, panel.view_elev, panel.view_azim)
+
+    cbar = ax.figure.colorbar(surf, ax=ax, shrink=0.64, aspect=18, pad=0.10)
+    cbar.set_label(z_lbl)
+    cbar.ax.yaxis.label.set_gid(f"gmx_edit__cbar__{panel_idx}")
+
+
+def _render_pca3d(
+    ax: Any,
+    panel: PanelSpec,
+    xy_items: list[tuple[SeriesData, SeriesStyleSpec | None, ParsedDataset]],
+    palette: list[str],
+    default_lw: float,
+    max_plot_points: int = 12000,
+    panel_idx: int = 0,
+) -> None:
+    """Render a publication 3D PCA Essential Dynamics subspace trajectory (PC1, PC2, PC3)."""
+    if len(xy_items) < 3:
+        ax.text2D(
+            0.5,
+            0.5,
+            "3D PCA requires 3 projection series (PC1, PC2, PC3)\nfrom gmx anaeig -first 1 -last 3 -proj or 3 .xvg files",
+            ha="center",
+            va="center",
+            color="#64748B",
+            fontsize=8.0,
+            transform=ax.transAxes,
+        )
+        return
+
+    s1, st1, ds1 = xy_items[0]
+    s2, st2, ds2 = xy_items[1]
+    s3, st3, ds3 = xy_items[2]
+
+    t_scale = unit_scale(ds1.x_unit, panel.x_unit)
+    y_scale = unit_scale(ds1.y_unit, panel.y_unit)
+    t_arr = s1.x * t_scale
+    n_common = min(len(s1.y), len(s2.y), len(s3.y))
+    t_arr = t_arr[:n_common]
+    pc1 = s1.y[:n_common] * y_scale
+    pc2 = s2.y[:n_common] * y_scale
+    pc3 = s3.y[:n_common] * y_scale
+
+    start = int(n_common * panel.equilibration_fraction)
+    t_arr, pc1, pc2, pc3 = t_arr[start:], pc1[start:], pc2[start:], pc3[start:]
+    valid = np.isfinite(pc1) & np.isfinite(pc2) & np.isfinite(pc3) & np.isfinite(t_arr)
+    t_arr, pc1, pc2, pc3 = t_arr[valid], pc1[valid], pc2[valid], pc3[valid]
+    if len(pc1) < 3:
+        return
+
+    step = max(1, len(pc1) // max(2500, max_plot_points // 2)) if max_plot_points > 0 else 1
+    tp, x, y, z = t_arr[::step], pc1[::step], pc2[::step], pc3[::step]
+
+    z_min, z_max = float(np.min(z)), float(np.max(z))
+    z_span = max(z_max - z_min, 1e-3)
+    z_floor = z_min - 0.16 * z_span
+
+    if panel.show_floor_contours:
+        ax.scatter(
+            x,
+            y,
+            np.full_like(z, z_floor),
+            color="#94A3B8",
+            s=4.0,
+            alpha=0.14,
+            edgecolors="none",
+            depthshade=False,
+            zorder=1,
+        )
+
+    if panel.pca_show_trajectory:
+        ax.plot(x, y, z, color="#64748B", linewidth=max(0.4, default_lw * 0.42), alpha=0.35, zorder=2)
+
+    if panel.pca_color_by_time:
+        sc = ax.scatter(
+            x,
+            y,
+            z,
+            c=tp,
+            cmap=panel.cmap if panel.cmap != "RdYlBu_r" else "viridis",
+            s=11.0,
+            alpha=0.85,
+            edgecolors="none",
+            depthshade=True,
+            zorder=4,
+        )
+        t_lbl = panel.colorbar_label or update_label_unit(ds1.x_label, ds1.x_unit, panel.x_unit) or "Time"
+        cbar = ax.figure.colorbar(sc, ax=ax, shrink=0.64, aspect=18, pad=0.10)
+        cbar.set_label(t_lbl)
+        cbar.ax.yaxis.label.set_gid(f"gmx_edit__cbar__{panel_idx}")
+    else:
+        ax.scatter(x, y, z, color=palette[0], s=11.0, alpha=0.82, edgecolors="none", depthshade=True, zorder=4)
+
+    # Highlight Start and End conformations
+    ax.scatter([x[0]], [y[0]], [z[0]], marker="^", s=58, color="#10B981", edgecolors="#064E3B", linewidths=0.8, label="Start", depthshade=False, zorder=9)
+    ax.scatter([x[-1]], [y[-1]], [z[-1]], marker="s", s=50, color="#EF4444", edgecolors="#7F1D1D", linewidths=0.8, label="End", depthshade=False, zorder=9)
+
+    if panel.show_legend:
+        ax.legend(loc="upper left", frameon=panel.legend_frame, fontsize=max(6.2, plt.rcParams["legend.fontsize"]))
+
+    unit_suffix = ""
+    eff_y_unit = panel.y_unit if panel.y_unit != "original" else ds1.y_unit
+    if eff_y_unit == "A":
+        unit_suffix = " (Å)"
+    elif eff_y_unit == "nm":
+        unit_suffix = " (nm)"
+
+    ax.set_xlabel(panel.x_label if panel.x_label is not None else f"{s1.name}{unit_suffix}", labelpad=4)
+    ax.set_ylabel(panel.y_label if panel.y_label is not None else f"{s2.name}{unit_suffix}", labelpad=4)
+    ax.set_zlabel(f"{s3.name}{unit_suffix}", labelpad=4)
+    ax.xaxis.label.set_gid(f"gmx_edit__xlabel__{panel_idx}")
+    ax.yaxis.label.set_gid(f"gmx_edit__ylabel__{panel_idx}")
+
+    if panel.show_floor_contours:
+        ax.set_zlim(z_floor, z_max + 0.06 * z_span)
+
+    ax.set_title(panel.title or "3D PCA Essential Dynamics", pad=6)
+    ax.title.set_gid(f"gmx_edit__title__{panel_idx}")
+    _style_3d_axes(ax, panel.view_elev, panel.view_azim)
+
+
+def _render_dccm(
+    ax: Axes,
+    panel: PanelSpec,
+    xy_items: list[tuple[SeriesData, SeriesStyleSpec | None, ParsedDataset]],
+    matrix_ds: ParsedDataset | None,
+    preset_axes_lw: float,
+    panel_idx: int = 0,
+) -> None:
+    """Render a publication Dynamic Cross-Correlation Matrix (DCCM) centered strictly on [-1, +1]."""
+    if matrix_ds is not None and matrix_ds.matrix is not None:
+        m = matrix_ds.matrix
+        mat = normalize_dccm_matrix(m.values, normalize=panel.dccm_normalize, threshold=panel.dccm_threshold)
+        x_axis = m.x_axis
+        y_axis = m.y_axis
+        x_lbl = panel.x_label if panel.x_label is not None else (matrix_ds.x_label or "Residue")
+        y_lbl = panel.y_label if panel.y_label is not None else (matrix_ds.y_label or "Residue")
+        default_title = matrix_ds.title or "Dynamic Cross-Correlation Matrix (DCCM)"
+    elif len(xy_items) >= 3:
+        # Compute Pearson correlation matrix across loaded XY series
+        min_len = min(len(s.y) for s, _, _ in xy_items)
+        stack = np.vstack([s.y[:min_len] for s, _, _ in xy_items])
+        corr = np.corrcoef(stack)
+        mat = normalize_dccm_matrix(corr, normalize=False, threshold=panel.dccm_threshold)
+        x_axis = np.arange(1, mat.shape[1] + 1, dtype=float)
+        y_axis = np.arange(1, mat.shape[0] + 1, dtype=float)
+        x_lbl = panel.x_label if panel.x_label is not None else "Series Index"
+        y_lbl = panel.y_label if panel.y_label is not None else "Series Index"
+        default_title = "Cross-Correlation Matrix (DCCM)"
+    else:
+        ax.text(
+            0.5,
+            0.5,
+            "DCCM requires a GROMACS .xpm covariance/correlation matrix\nor a square .dat/.csv correlation matrix",
+            ha="center",
+            va="center",
+            color="#64748B",
+            fontsize=8.0,
+            transform=ax.transAxes,
+        )
+        return
+
+    extent = [
+        float(x_axis[0]) if len(x_axis) else 1.0,
+        float(x_axis[-1]) if len(x_axis) else float(mat.shape[1]),
+        float(y_axis[0]) if len(y_axis) else 1.0,
+        float(y_axis[-1]) if len(y_axis) else float(mat.shape[0]),
+    ]
+
+    # Prefer diverging colormap for DCCM centered at 0.0 (pure white)
+    cmap_name = panel.cmap if panel.cmap in {"RdBu_r", "coolwarm", "bwr", "seismic", "RdYlBu_r", "PiYG", "Spectral_r"} else "RdBu_r"
+    norm = TwoSlopeNorm(vmin=-1.0, vcenter=0.0, vmax=1.0)
+
+    im = ax.imshow(
+        mat,
+        origin="lower",
+        aspect="equal",
+        extent=extent,
+        cmap=cmap_name,
+        norm=norm,
+        interpolation="nearest",
+    )
+
+    # Diagonal i == j reference line
+    d_lo = max(extent[0], extent[2])
+    d_hi = min(extent[1], extent[3])
+    ax.plot([d_lo, d_hi], [d_lo, d_hi], color="#475569", linewidth=0.55, linestyle="--", alpha=0.55, zorder=3)
+
+    if panel.show_contours:
+        xx, yy = np.meshgrid(x_axis, y_axis)
+        try:
+            ax.contour(
+                xx,
+                yy,
+                mat,
+                levels=[-0.75, -0.5, 0.5, 0.75],
+                colors="#1E293B",
+                linewidths=0.45,
+                alpha=0.5,
+            )
+        except ValueError:
+            pass
+
+    divider = make_axes_locatable(ax)
+    cax = divider.append_axes("right", size="4.8%", pad=0.08)
+    cbar = ax.figure.colorbar(im, cax=cax, ticks=[-1.0, -0.5, 0.0, 0.5, 1.0])
+    cbar.set_label(panel.colorbar_label or "Correlation ($c_{ij}$)")
+    cbar.outline.set_linewidth(preset_axes_lw)
+    cbar.ax.yaxis.label.set_gid(f"gmx_edit__cbar__{panel_idx}")
+
+    for spine in ("top", "right"):
+        ax.spines[spine].set_visible(True)
+
+    ax.set_xlabel(x_lbl)
+    ax.set_ylabel(y_lbl)
+    ax.xaxis.label.set_gid(f"gmx_edit__xlabel__{panel_idx}")
+    ax.yaxis.label.set_gid(f"gmx_edit__ylabel__{panel_idx}")
+
+    if panel.x_min is not None or panel.x_max is not None:
+        ax.set_xlim(panel.x_min, panel.x_max)
+    if panel.y_min is not None or panel.y_max is not None:
+        ax.set_ylim(panel.y_min, panel.y_max)
+
+    if panel.domain_tracks:
+        _add_domain_tracks(ax, panel.domain_tracks)
+        ax_top = ax.figure.axes[-1]
+        ax_top.set_title(panel.title or default_title, pad=4)
+        ax_top.title.set_gid(f"gmx_edit__title__{panel_idx}")
+    else:
+        ax.set_title(panel.title or default_title, pad=5)
+        ax.title.set_gid(f"gmx_edit__title__{panel_idx}")
+
+    _apply_annotations(ax, panel.annotations)
+
+
 def _render_xy_panel(
     ax: Axes,
     panel: PanelSpec,
@@ -1158,30 +1555,50 @@ def render_to_figure(spec: FigureSpec, datasets: dict[str, ParsedDataset]) -> Fi
     figsize = _compute_figure_size_inches(spec)
 
     with matplotlib.rc_context(rc):
-        fig, axes_raw = plt.subplots(
-            nrows=spec.nrows,
-            ncols=spec.ncols,
-            figsize=figsize,
-            sharex=spec.share_x,
-            sharey=spec.share_y,
-            squeeze=False,
-            constrained_layout=True,
-        )
-        axes_flat = list(axes_raw.ravel())
+        fig = plt.figure(figsize=figsize, constrained_layout=True)
+        gs = fig.add_gridspec(nrows=spec.nrows, ncols=spec.ncols)
 
         total_slots = spec.nrows * spec.ncols
         multi_panel = total_slots > 1
+        first_2d_ax: Axes | None = None
 
-        for idx, ax in enumerate(axes_flat):
+        for idx in range(total_slots):
             if idx >= len(spec.panels):
-                ax.set_visible(False)
                 continue
 
-            ax.set_gid(f"gmx_ax_{idx}")
+            r, c = divmod(idx, spec.ncols)
             panel = spec.panels[idx]
             xy_items, matrix_ds = _resolve_panel_series(panel, datasets)
+            is_3d = panel.plot_type in {"fel3d", "pca3d"}
 
-            if matrix_ds is not None and panel.plot_type in {"auto", "matrix", "contour"}:
+            if is_3d:
+                ax: Any = fig.add_subplot(gs[r, c], projection="3d")
+            else:
+                sharex_arg = first_2d_ax if (spec.share_x and first_2d_ax is not None) else None
+                sharey_arg = first_2d_ax if (spec.share_y and first_2d_ax is not None) else None
+                ax = fig.add_subplot(gs[r, c], sharex=sharex_arg, sharey=sharey_arg)
+                if first_2d_ax is None:
+                    first_2d_ax = ax
+
+            ax.set_gid(f"gmx_ax_{idx}")
+
+            if panel.plot_type == "fel3d":
+                _render_fel3d(ax, panel, xy_items, matrix_ds, panel_idx=idx)
+            elif panel.plot_type == "pca3d":
+                _render_pca3d(
+                    ax,
+                    panel,
+                    xy_items,
+                    palette,
+                    default_lw,
+                    max_plot_points=spec.max_plot_points,
+                    panel_idx=idx,
+                )
+            elif panel.plot_type == "dccm" or (
+                panel.plot_type == "auto" and matrix_ds is not None and matrix_ds.detected_type == "dccm"
+            ):
+                _render_dccm(ax, panel, xy_items, matrix_ds, preset.axes_linewidth, panel_idx=idx)
+            elif matrix_ds is not None and panel.plot_type in {"auto", "matrix", "contour"}:
                 _render_matrix_panel(ax, panel, matrix_ds, preset.axes_linewidth, panel_idx=idx)
             else:
                 _render_xy_panel(
@@ -1198,16 +1615,28 @@ def render_to_figure(spec: FigureSpec, datasets: dict[str, ParsedDataset]) -> Fi
             if multi_panel and spec.panel_labels != "none":
                 lbl = _format_panel_label(idx, spec.panel_labels)
                 if lbl:
-                    ax.text(
-                        -0.14,
-                        1.06,
-                        lbl,
-                        transform=ax.transAxes,
-                        fontsize=preset.panel_label_size,
-                        fontweight="bold",
-                        va="bottom",
-                        ha="left",
-                    )
+                    if is_3d:
+                        ax.text2D(
+                            -0.06,
+                            1.02,
+                            lbl,
+                            transform=ax.transAxes,
+                            fontsize=preset.panel_label_size,
+                            fontweight="bold",
+                            va="bottom",
+                            ha="left",
+                        )
+                    else:
+                        ax.text(
+                            -0.14,
+                            1.06,
+                            lbl,
+                            transform=ax.transAxes,
+                            fontsize=preset.panel_label_size,
+                            fontweight="bold",
+                            va="bottom",
+                            ha="left",
+                        )
 
         if spec.suptitle:
             st_text = fig.suptitle(spec.suptitle, fontsize=rc["axes.titlesize"] * 1.1, fontweight="bold")
@@ -1266,6 +1695,8 @@ def render_figure_bytes(
                 for ax in fig.axes:
                     gid = ax.get_gid()
                     if not gid or not gid.startswith("gmx_ax_"):
+                        continue
+                    if getattr(ax, "name", "") == "3d":
                         continue
                     x0, x1 = ax.get_xlim()
                     y0, y1 = ax.get_ylim()

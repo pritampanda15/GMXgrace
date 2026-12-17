@@ -594,3 +594,31 @@ def compute_pairwise_tests(
             )
         )
     return results
+
+
+def normalize_dccm_matrix(
+    values: np.ndarray,
+    *,
+    normalize: bool = True,
+    threshold: float = 0.0,
+) -> np.ndarray:
+    """Normalize a covariance matrix to [-1, +1] DCCM correlation and optionally mask weak correlations."""
+    mat = np.asarray(values, dtype=float).copy()
+    if mat.ndim != 2 or mat.size == 0:
+        return mat
+
+    # If raw covariance matrix (square with positive diagonal and entries outside [-1.05, 1.05]), normalize
+    if normalize and mat.shape[0] == mat.shape[1]:
+        vmin = float(np.nanmin(mat))
+        vmax = float(np.nanmax(mat))
+        if vmin < -1.05 or vmax > 1.05:
+            diag = np.diag(mat)
+            if np.all(np.isfinite(diag)) and np.all(diag > 0):
+                denom = np.sqrt(np.outer(diag, diag))
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    mat = np.where(denom > 1e-15, mat / denom, 0.0)
+
+    mat = np.clip(mat, -1.0, 1.0)
+    if threshold > 0.0:
+        mat = np.where(np.abs(mat) < float(threshold), 0.0, mat)
+    return mat

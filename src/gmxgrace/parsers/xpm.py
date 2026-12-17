@@ -173,12 +173,12 @@ def parse_xpm_text(text: str, filename: str = "matrix.xpm") -> ParsedDataset:
     low = f"{filename} {title} {legend}".lower()
     if "gibbs" in low or "free energy" in low or "fel" in low or "sham" in low:
         detected = "fel"
+    elif "dccm" in low or "cross-correl" in low or "crosscorrel" in low or "covar" in low or "correl" in low:
+        detected = "dccm"
     elif "secondary structure" in low or "dssp" in low or is_discrete:
         detected = "dssp"
     elif "contact" in low or "dist" in low:
         detected = "contact_map"
-    elif "covar" in low or "corr" in low:
-        detected = "covariance"
     else:
         detected = "matrix"
 

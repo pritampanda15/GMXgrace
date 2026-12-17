@@ -30,6 +30,9 @@ One unified Matplotlib rendering engine powers both the command line and the bro
   - Replicate aggregation across independent trajectories (`mean_sd`, `mean_sem`, `median_iqr` shaded confidence bands).
   - Running averages & smoothing (`moving_avg`, `savgol`, `gaussian`) with optional faint raw trajectory overlay.
   - Marginal distribution histogram + KDE on the right y-axis.
+  - **3D Free Energy Landscapes (`fel3d`)**: Publication 3D $\Delta G(x, y)$ surfaces with 2D bottom floor contour projections and adjustable elevation/azimuth camera angles — directly from `.xpm` (`gmx sham`) OR any two `.xvg` collective variables.
+  - **3D PCA Essential Dynamics (`pca3d`)**: 3D PC1–PC2–PC3 subspace trajectory scatter + connecting path colored by simulation time with floor shadow projection and Start/End markers (`gmx anaeig -first 1 -last 3 -proj`).
+  - **Dynamic Cross-Correlation Matrix (`dccm`)**: Centered `[-1, +1]` diverging correlation maps from GROMACS `.xpm` covariance matrices (auto-normalized $c_{ij} = C_{ij}/\sqrt{C_{ii}C_{jj}}$) or square `.dat`/`.csv` matrices, with adjustable $|c_{ij}|$ noise cutoff threshold and top protein domain tracks.
   - 2D Free Energy Landscape (FEL) builder directly from **any two `.xvg` files** (e.g., RMSD + $R_g$ or PC1 + PC2), computing $\Delta G(x,y) = -k_B T \ln P(x,y)$ at user-selected temperature and automatically identifying energy basin minima (`M1`, `M2`, `M3`) with ready-to-paste **`gmx trjconv -dump`** commands.
   - Trajectory convergence & Flyvbjerg–Petersen block averaging (`Block SEM`, drift, FFT autocorrelation $\tau_c$, $N_{\text{eff}}$, and `Converged / Mild Drift / Drifting` badges).
   - System comparison mode (`violin` raincloud / `box`) with automatic pairwise Mann–Whitney *U* or Welch *t*-test significance brackets (`*`, `**`, `***`, `****`, `ns`).
@@ -105,8 +108,15 @@ gmxgrace matrix examples/dssp.xpm --no-contours --journal biophysj -o dssp.tiff 
 # Ramachandran 2D KDE Density (gmx rama)
 gmxgrace plot examples/rama.xvg --plot-type density2d --cmap Blues --journal nature -o rama.pdf
 
-# 2D Gibbs Free Energy Landscape from ANY two .xvg files + minima trjconv -dump commands
+# 2D & 3D Gibbs Free Energy Landscape from ANY two .xvg files + minima trjconv -dump commands
 gmxgrace fel examples/rmsd_rep1.xvg examples/gyrate.xvg --temp 300 --x-unit ns --y-unit A --journal nature -o fel_rmsd_rg.pdf
+gmxgrace fel examples/rmsd_rep1.xvg examples/gyrate.xvg --3d --elev 32 --azim -52 --journal nature -o fel_3d.pdf
+
+# 3D PCA Essential Dynamics (PC1, PC2, PC3 colored by time)
+gmxgrace plot -nxy examples/pca_3d.xvg --plot-type pca3d --elev 26 --azim -48 --journal nature -o pca_3d.pdf
+
+# Dynamic Cross-Correlation Matrix (DCCM) with |c_ij| < 0.25 noise cutoff
+gmxgrace plot examples/dccm.xpm --plot-type dccm --dccm-threshold 0.25 --journal acs -o dccm.pdf
 
 # Equilibrated system comparison (Violin + Mann-Whitney U significance brackets)
 gmxgrace plot examples/systems_rmsd.xvg --plot-type violin --y-unit A --eq 0.2 --journal nature -o systems_violin.pdf
